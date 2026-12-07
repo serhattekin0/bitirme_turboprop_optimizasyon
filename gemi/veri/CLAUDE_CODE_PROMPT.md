@@ -1,0 +1,12 @@
+Bu klasördeki veri paketi (README.md'yi önce oku), Geertsma vd. (2017) makalesindeki Holland sınıfı devriye gemisinin verileri. Danışman hoca, uçaktaki hatve optimizasyon algoritmamızın gemide ne kazandırdığını görmek istiyor. Görev:
+
+1. Repodaki mevcut BEMT ve hatve/devir optimizasyon kodunu incele. Yeniden kullanılabilecek kısımları belirle; gemi için ayrı bir modül aç (ör. `gemi/`), uçak kodunu bozma.
+2. Bu paketi `gemi/veri/` altına koy ve okuyucu fonksiyonları yaz: JSON parametreleri, direnç eğrisi (hıza göre enterpolasyon), BSFC tablosu (devir × güç; bilineer enterpolasyon, limit dışı = NaN), motor güç limiti, combinator eğrileri.
+3. BEMT ile gemi pervanesinin açık su haritasını üret: D = 3,2 m, Z = 5, AE/A0 = 0,60, ρ = 1025 kg/m³. P/D 0,3–1,4 (0,05 adım) ve J 0–1,4 için KT, KQ, η0 tablosu çıkar. Hatve değişimini palayı kök ekseni etrafında döndürerek modelle (değişken hatveli pervanede olduğu gibi); 0,7R'deki P/D'yi referans al. Kesit ve kord dağılımı için standart Wageningen B-serisi geometrisini varsay, bunu raporda varsayım olarak yaz. Sonuçları makul aralık için kontrol et (η0 maks. ≈ 0,6–0,7).
+4. Kararlı durum modelini README'deki denklemlerle kur. Her hız ve koşul için: `2·T·(1−t) = R(V)`, `P_motor = 2π n Q / (ηR · η_dişli)`, `n_motor = 4,355·n`, yakıt = BSFC·P. Yakıtı **tek motor** için kg/deniz mili olarak hesapla (Şekil 22 tek motor).
+5. **Baz doğrulaması:** Manevra ve transit combinator eğrileri boyunca, her hızda itki dengesini sağlayan kol konumunu bul. Yakıtı `yakit_fig22_kg_per_mil.csv` ile aynı grafikte çiz (trial ve service). Pervane farklı olduğu için birebir tutması beklenmiyor; şekil ve mod farkı tutmalı. Sapmayı yüzde olarak raporla.
+6. **Optimum:** Her hız (5–20 kn, 1 kn adım) ve koşul (trial, service) için (n, P/D) üzerinde yakıtı minimize et. Kısıtlar: itki dengesi, motor güç limiti, 400–1002,6 rpm motor devri. Bizim algoritmayı kullan; ayrıca kaba bir ızgara aramasıyla global optimumu doğrula.
+7. **Kazanç tablosu:** Optimumun yüzde yakıt kazancını üç baza karşı ver: (a) transit combinator, (b) manevra combinator, (c) varsayımsal sabit devir modu (pervane %100 devir, sadece hatve). Ayrıca uçakta bulduğumuz ~%0,2 ile yan yana koy. Grafik ve CSV olarak kaydet.
+8. Sonuçları `gemi/rapor.md` dosyasında özetle: varsayımlar, doğrulama sapması, kazanç tablosu ve "neden gemide kazanç farklı" açıklaması (çalışma profili, düşük yük, motor haritası).
+
+Belirsiz bir şeyle karşılaşırsan uydurma; varsayım olarak işaretle ve raporda listele.

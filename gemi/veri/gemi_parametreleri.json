@@ -1,0 +1,77 @@
+{
+  "_kaynak": "Geertsma, Negenborn, Visser, Loonstijn, Hopman (2017). Pitch control for ships with diesel mechanical and hybrid propulsion. Applied Energy 206, 1609-1631. doi:10.1016/j.apenergy.2017.09.103 (CC BY). Gemi: Hollanda donanmasi Holland sinifi devriye gemisi.",
+  "_not": "Tablo numaralari makaledeki tablolardir. 'varsayim' yazan alanlar makalede yok, bizim kabulumuz.",
+
+  "gemi": {
+    "kutle_kg": 3800000,
+    "pervane_sayisi": 2,
+    "itme_kesintisi_t": 0.155,
+    "iz_katsayisi_w": 0.08,
+    "pervane_merkezi_derinligi_m": 6.5,
+    "_kaynak": "Tablo 9 ve 10",
+    "_direnc": "direnc_fig16.csv - TOPLAM gemi direnci (iki pervane birlikte karsilar)"
+  },
+
+  "pervane": {
+    "cap_D_m": 3.2,
+    "pala_sayisi_Z": 5,
+    "acilim_orani_AE_A0": 0.60,
+    "tasarim_hatve_orani_0.7R": 0.8,
+    "nominal_hatve_orani_0.7R_Pnom": 1.18,
+    "sifir_itme_hatve_orani_P0": 0.068,
+    "bagil_donme_verimi_etaR": 1.0,
+    "hatve_eyleyici_zaman_sabiti_s": 1.67,
+    "nominal_devir_rpm": 230,
+    "_kaynak": "Tablo 8 ve 9. Z=5 ve AE/A0=0.60, makalenin kullandigi Wageningen C5-60 adlandirmasindan cikarildi (varsayim).",
+    "_acik_su_verisi": "YOK - C5-60 serisi kamuya acik degil. Kendi BEMT kodumuzla uretilecek.",
+    "_bagil_hatve_tanimi": "hatve_yuzde = (P/D - P0) / (Pnom - P0) * 100. Tablo 2 ile combinator egrisinin tutarliligindan dogrulandi (README)."
+  },
+
+  "motor": {
+    "tip": "MAN 12V28/33D (STC), 4 zamanli, 12 silindir",
+    "nominal_guc_kW": 5400,
+    "nominal_devir_rpm": 1002.6,
+    "cap_m": 0.28,
+    "strok_m": 0.33,
+    "nominal_bsfc_g_kWh": 198,
+    "yakit_alt_isil_degeri_kJ_kg": 42700,
+    "stokiyometrik_hava_yakit_orani": 14.5,
+    "ortam_sicakligi_K": 318,
+    "_kaynak": "Tablo 7 (motorun 2008 proje kilavuzu). Tablo 7 isil degerin birimini J/kg yaziyor, dogrusu kJ/kg.",
+    "_bsfc_haritasi": "bsfc_harita_fig12.csv (devir x guc tablosu), sinir: motor_guc_limiti_fig12.csv",
+    "_MAN_2021_teyit": "MAN V28/33D STC tanitim belgesi (2021): 12V versiyon 1000 rpm'de 5460 kW, %85 MCR'de SFOC 183.5 g/kWh. Geertsma haritasinda ayni noktada ~197 g/kWh. Fark motor neslinden ve 45 C ortam kosulundan geliyor olabilir; mutlak yakit icin haritayi 183.5/197 = 0.931 ile olceklemek bir secenek, bagil kazanc icin onemi az."
+  },
+
+  "disli_kutusu_ve_saft": {
+    "devir_dusurme_orani": 4.355,
+    "nominal_kayip_guc_kW": 109,
+    "kayip_parametreleri_a_b_c": [0, 0.75, 0.25],
+    "toplam_atalet_kgm2": 4600,
+    "_kaynak": "Tablo 8. Kayip modeli: M_kayip = M_kayip_nom * (a + b*n_e/n_e_nom + c*M_e/M_e_nom), Denklem (56).",
+    "_basit_alternatif": "Hizli baslangic icin sabit verim 0.98 alinabilir (109 kW / 5400 kW = %2 kayip) - varsayim"
+  },
+
+  "kontrol_baz_senaryo": {
+    "tablo2_sanal_saft_devri_rpm_vs_kol_yuzde": [[0, 0], [84, 25], [128, 50], [186, 95], [230, 100]],
+    "tablo3_yakit_limiti_sarj_basinci_kPa_vs_yuzde": [[0, 42], [100, 42], [300, 103], [350, 109], [400, 115], [500, 115]],
+    "tablo4_yakit_limiti_motor_devri_rpm_vs_yuzde": [[400, 40], [500, 46], [500, 55], [700, 67], [800, 84], [900, 105], [1000, 105]],
+    "tablo5_hatve_artis_hizi_sanal_devir_rpm_vs_yuzde_s": [[0, 3], [40, 2], [77, 1], [153, 1], [190, 0.5], [230, 0.2], [240, 0.2]],
+    "combinator": "combinator_fig8.csv",
+    "_not": "Sabit hizda seyir karsilastirmasi icin sadece combinator egrileri yeterli; Tablo 3-6 dinamik manevra icin."
+  },
+
+  "kosullar": {
+    "deneme_trial": "Deniz durumu 0, ruzgar 3 m/s, kirlenme yok",
+    "servis_design": "Deniz durumu 4, ruzgar 11 m/s, bas taraftan dalga/ruzgar, havuzdan 6 ay sonra kirlenme",
+    "tasarim_disi_offdesign": "Deniz durumu 6, ruzgar 24 m/s, bas taraftan dalga/ruzgar, 6 ay kirlenme",
+    "dalga_genligi_m": {"trial": 0, "service": 1.0, "offdesign": 2.5},
+    "dalga_frekansi_rad_s": {"service": 0.966, "offdesign": 0.628},
+    "_kaynak": "Bolum 4.4 ve Tablo 10"
+  },
+
+  "dogrulama_hedefi": {
+    "dosya": "yakit_fig22_kg_per_mil.csv",
+    "_birim": "kg/deniz mili, TEK motor/saft hatti icin (iki motorun toplami degil - README'deki fizik kontrolune bak)",
+    "_makale_ozeti": "Transit modu manevra moduna gore 5 knotta ~%30, 10 knotta ~%10, 15 knotta ~%2 daha az yakit (Bolum 5.1)"
+  }
+}
