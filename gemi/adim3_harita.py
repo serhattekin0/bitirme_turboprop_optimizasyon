@@ -22,7 +22,15 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 from gemi import pervane_bemt as bemt_mod  # noqa: E402
 from gemi.pervane_bemt import bemt, gemi_pervanesi  # noqa: E402
-from gemi.wageningen_b import kq as b_kq, kt as b_kt  # noqa: E402
+from gemi.pervane_haritasi import KQ_TERIMLER, KT_TERIMLER, _topla  # noqa: E402
+
+
+def b_kt(J, PD):
+    return _topla(KT_TERIMLER, np.asarray(J, float), PD, 0.60, 5)
+
+
+def b_kq(J, PD):
+    return _topla(KQ_TERIMLER, np.asarray(J, float), PD, 0.60, 5)
 
 SONUC = Path(__file__).with_name("sonuclar")
 PD_IZGARA = np.round(np.arange(0.0, 1.4001, 0.05), 3)   # istenen 0,3–1,4 + düşük hatve (combinator için)
