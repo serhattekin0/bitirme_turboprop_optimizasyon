@@ -3,7 +3,9 @@ Adım 3 (gemi): her hız ve koşulda pervane devrini 92–230 rpm arasında tara
 baz noktalarla (transit ve manevra combinator'ı, sabit 230 rpm) karşılaştırır.
 
 Çıktılar (gemi/sonuclar/):
-  gemi_tarama.csv          her hız × koşul: optimum ve üç baz nokta, yüzde kazançlar
+  gemi_tarama.csv          her hız × koşul: optimum ve üç baz nokta, yüzde kazançlar.
+                           Asıl optimum P/D ≤ 1,18 (PD_NOMINAL, combinator'daki %100 hatve) ile aranır.
+                           _PD14 ile biten sütunlar duyarlılık: aynı arama P/D ≤ 1,4 (haritanın sonu) ile.
   gemi_yakit_devir.png     adim3_grafik.py tarzı: yakıt – pervane devri eğrileri, optimum ve bazlar
   gemi_kazanc.png          yüzde kazanç – hız, uçaktaki ~%0,2 ile birlikte
 
@@ -20,8 +22,9 @@ import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 
 from gemi.pervane_haritasi import kt_kq  # noqa: E402
-from gemi.sanal_gemi import (D, KT_MS, RHO, T_KESINTI, W_IZ, gemi_durumu,  # noqa: E402
-                             sanal_gemi)
+from gemi.pervane_haritasi import PD_ARALIK  # noqa: E402
+from gemi.sanal_gemi import (D, KT_MS, PD_NOMINAL, RHO, T_KESINTI, W_IZ,  # noqa: E402
+                             gemi_durumu, sanal_gemi)
 from gemi.veri_oku import combinator_tablosu, direnc_kN  # noqa: E402
 
 HIZLAR = np.arange(6, 21)                       # kn
@@ -40,11 +43,11 @@ IZGARA, EKSEN = "#e1e0d9", "#c3c2b7"
 plt.rcParams["font.family"] = ["Segoe UI", "DejaVu Sans"]
 
 
-def tara(kosul, hiz):
-    """RPM_TARAMA boyunca yakıt (kg/h) dizisi; geçersiz noktalar NaN."""
+def tara(kosul, hiz, pd_maks=PD_NOMINAL):
+    """RPM_TARAMA boyunca yakıt (kg/h) dizisi; geçersiz noktalar NaN. Hatve pd_maks ile sınırlı."""
     yakit = np.full(RPM_TARAMA.size, np.nan)
     for k, rpm in enumerate(RPM_TARAMA):
-        s = sanal_gemi(kosul, hiz, rpm)
+        s = sanal_gemi(kosul, hiz, rpm, pd_maks)
         if s is not None:
             yakit[k] = s[0]
     return yakit
@@ -82,17 +85,23 @@ def hesapla():
     satirlar, egriler = [], {}
     for kosul in KOSULLAR:
         for hiz in HIZLAR:
-            yakit = tara(kosul, hiz)
-            egriler[(kosul, hiz)] = yakit
             s = dict(kosul=kosul, hiz_kn=hiz)
-            if np.isnan(yakit).all():
-                s["not"] = "92–230 rpm'de geçerli nokta yok"
-            else:
+            # Asıl optimum P/D ≤ 1,18; duyarlılık (sonek _PD14) P/D ≤ 1,4
+            for sonek, pd_maks in (("", PD_NOMINAL), ("_PD14", PD_ARALIK[1])):
+                yakit = tara(kosul, hiz, pd_maks)
+                egriler[(kosul, hiz, sonek)] = yakit
+                if np.isnan(yakit).all():
+                    s[f"not{sonek}"] = "92–230 rpm'de geçerli nokta yok"
+                    continue
                 k = np.nanargmin(yakit)
-                opt = gemi_durumu(kosul, hiz, RPM_TARAMA[k])
-                s.update(opt_rpm=RPM_TARAMA[k], opt_PD=opt.P_D, opt_guc_kW=opt.guc_kW,
-                         opt_bsfc=opt.bsfc_g_kWh, opt_eta0=opt.eta0, opt_kg_h=opt.yakit_kg_h,
-                         opt_kg_mil=opt.yakit_kg_h / hiz)
+                opt = gemi_durumu(kosul, hiz, RPM_TARAMA[k], pd_maks)
+                s.update({f"opt{sonek}_rpm": RPM_TARAMA[k], f"opt{sonek}_PD": opt.P_D,
+                          f"opt{sonek}_guc_kW": opt.guc_kW, f"opt{sonek}_bsfc": opt.bsfc_g_kWh,
+                          f"opt{sonek}_eta0": opt.eta0, f"opt{sonek}_kg_h": opt.yakit_kg_h,
+                          f"opt{sonek}_kg_mil": opt.yakit_kg_h / hiz,
+                          # Optimum bir arama sınırına dayanıyor mu?
+                          f"opt{sonek}_sinir": ("rpm alt" if k == 0 else "rpm üst" if k == RPM_TARAMA.size - 1
+                                               else f"P/D {pd_maks}" if opt.P_D > pd_maks - 0.01 else "")})
             for mod in MODLAR:
                 kol, pd_c, d = combinator_noktasi(kosul, hiz, mod)
                 gecerli = d is not None and not np.isnan(d.yakit_kg_h)
@@ -102,11 +111,13 @@ def hesapla():
                           f"{mod}_guc_kW": d.guc_kW if d else np.nan,
                           f"{mod}_kg_h": d.yakit_kg_h if gecerli else np.nan,
                           f"{mod}_kg_mil": d.yakit_kg_h / hiz if gecerli else np.nan})
-            d = gemi_durumu(kosul, hiz, SABIT_RPM)
+            d = gemi_durumu(kosul, hiz, SABIT_RPM, PD_NOMINAL)
             s.update(sabit230_PD=d.P_D, sabit230_guc_kW=d.guc_kW,
                      sabit230_kg_mil=d.yakit_kg_h / hiz if not np.isnan(d.yakit_kg_h) else np.nan)
-            for baz in ("transit", "manevra", "sabit230"):
-                s[f"kazanc_{baz}_yuzde"] = 100 * (s[f"{baz}_kg_mil"] - s.get("opt_kg_mil", np.nan)) / s[f"{baz}_kg_mil"]
+            for sonek in ("", "_PD14"):
+                for baz in ("transit", "manevra", "sabit230"):
+                    s[f"kazanc_{baz}_yuzde{sonek}"] = (100 * (s[f"{baz}_kg_mil"] - s.get(f"opt{sonek}_kg_mil", np.nan))
+                                                       / s[f"{baz}_kg_mil"])
             satirlar.append(s)
     return pd.DataFrame(satirlar), egriler
 
@@ -131,7 +142,7 @@ def ciz_yakit_devir(t, egriler):
         sade_eksen(ax, f"{KOSUL_ADI[kosul]}: yakıt (kg/deniz mili, tek motor)", "Pervane devri (rpm)")
         ax.set_xlim(88, 234)
         for renk, hiz in zip(RENKLER, secili[kosul]):
-            y = egriler[(kosul, hiz)] / hiz
+            y = egriler[(kosul, hiz, "")] / hiz
             r = t[(t.kosul == kosul) & (t.hiz_kn == hiz)].iloc[0]
             ax.plot(RPM_TARAMA, y, color=renk, lw=2, solid_capstyle="round")
             ax.plot(r.opt_rpm, r.opt_kg_mil, "o", ms=10, mfc=renk, mec=ZEMIN, mew=2, zorder=5)
@@ -153,7 +164,7 @@ def ciz_yakit_devir(t, egriler):
                fontsize=9, labelcolor=IKINCIL)
     fig.text(0.05, 0.965, "Gemide en az yakıt, combinator'dan düşük devirde", fontsize=15, color=MUREKKEP,
              weight="bold")
-    fig.text(0.05, 0.925, "Her hızda devir taranıyor, hatve itki dengesinden bulunuyor. Etiket: optimum devir ve "
+    fig.text(0.05, 0.925, "Her hızda devir taranıyor, hatve itki dengesinden bulunuyor (P/D ≤ 1,18). Etiket: optimum devir ve "
              "transit combinator'a göre kazanç.", fontsize=10, color=IKINCIL)
     fig.tight_layout(rect=(0.03, 0, 1, 0.86))
     fig.savefig(SONUC / "gemi_yakit_devir.png", dpi=150, facecolor=ZEMIN)
@@ -174,13 +185,16 @@ def ciz_kazanc(t):
             ax.annotate(ad.split(" (")[0], (g.hiz_kn[k], y[k]), xytext=(6, 6), textcoords="offset points",
                         va="bottom", fontsize=9, color=MUREKKEP,
                         bbox=dict(boxstyle="round,pad=0.15", fc=ZEMIN, ec="none"))
+        # Duyarlılık: P/D ≤ 1,4 ile aranan optimumun transit'e göre kazancı
+        ax.plot(g.hiz_kn, g["kazanc_transit_yuzde_PD14"], color=RENKLER[2], lw=1.4, ls="--",
+                label="Transit'e göre, P/D ≤ 1,4 ile (duyarlılık)")
         ax.axhline(UCAK_KAZANC, color=IKINCIL, lw=1.2, ls="--")
         ax.annotate(f"uçak: ~%{UCAK_KAZANC:.1f}".replace(".", ","), (20.3, UCAK_KAZANC), xytext=(0, 5),
                     textcoords="offset points", fontsize=9, color=IKINCIL)
         ax.set_xlim(5.5, 21.5)
         ax.set_xticks(range(6, 21, 2))
         ax.axhline(0, color=EKSEN, lw=1)
-    fig.legend(handles=eksenler[0].get_lines()[:3], loc="upper left", bbox_to_anchor=(0.045, 0.905), ncol=3,
+    fig.legend(handles=eksenler[0].get_lines()[:4], loc="upper left", bbox_to_anchor=(0.045, 0.905), ncol=4,
                frameon=False, fontsize=9, labelcolor=IKINCIL)
     fig.text(0.05, 0.965, "Transit combinator'a göre kazanç %0–4; büyük kazanç yalnızca sabit devire göre", fontsize=15,
              color=MUREKKEP, weight="bold")
@@ -207,9 +221,10 @@ def main():
     for kosul in KOSULLAR:
         g = t[t.kosul == kosul]
         print(f"\n--- {KOSUL_ADI[kosul]} (kg/deniz mili, tek motor) ---")
-        print(g[["hiz_kn", "opt_rpm", "opt_PD", "opt_kg_mil", "transit_rpm", "transit_PD", "transit_kg_mil",
-                 "manevra_rpm", "manevra_PD", "manevra_kg_mil", "sabit230_kg_mil", "kazanc_transit_yuzde",
-                 "kazanc_manevra_yuzde", "kazanc_sabit230_yuzde"]].round(2).to_string(index=False))
+        print(g[["hiz_kn", "opt_rpm", "opt_PD", "opt_kg_mil", "opt_sinir", "transit_rpm", "transit_PD",
+                 "transit_kg_mil", "manevra_kg_mil", "sabit230_kg_mil", "kazanc_transit_yuzde",
+                 "kazanc_manevra_yuzde", "kazanc_sabit230_yuzde", "opt_PD14_rpm", "opt_PD14_PD",
+                 "kazanc_transit_yuzde_PD14"]].round(2).to_string(index=False))
     print(f"\nGrafikler ve CSV: {SONUC}")
 
 
