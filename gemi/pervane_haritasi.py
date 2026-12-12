@@ -9,14 +9,27 @@ Polinomun geçerlilik aralığı: 0,5 ≤ P/D ≤ 1,4 (bunun dışı NaN döner)
 Her terim (C, s, t, u, v):  C · J^s · (P/D)^t · (AE/A0)^u · Z^v
 
 VARSAYIM: Gemideki pervane Wageningen C5-60 (değişken hatveli); verisi kamuya açık değil.
-Burada yerine aynı Z ve AE/A0'lı sabit hatveli B5-60 kullanılıyor; her P/D ayrı bir B5-60
+P/D ≥ 0,5'te yerine aynı Z ve AE/A0'lı sabit hatveli B5-60 kullanılıyor; her P/D ayrı bir B5-60
 pervanesi gibi alınıyor (palanın kök ekseni etrafında dönmesinin etkisi yok).
+
+P/D < 0,5: B-serisi polinomu orada geçersiz. Bu bölge için gemi/pervane_bemt.py (pala kök ekseni
+etrafında döndürülmüş, kesitleri B5-60'a kalibre BEMT) ile bir tablo üretilir ve çift doğrusal
+enterpole edilir. Tablo bir kez hesaplanıp gemi/sonuclar/bemt_dusuk_hatve.csv'ye yazılır.
+P/D = 0,5'te iki model birleşiyor; buradaki sıçrama gecis_sicramasi() ile raporlanır.
 """
+from functools import lru_cache
+from pathlib import Path
+
 import numpy as np
+import pandas as pd
 
 Z = 5
 AE_A0 = 0.60
-PD_ARALIK = (0.5, 1.4)
+PD_GECIS = 0.5                 # bunun altı BEMT, üstü (dahil) B5-60
+PD_ARALIK = (0.0, 1.4)         # kt_kq'nun tanımlı olduğu toplam P/D aralığı
+BEMT_TABLO = Path(__file__).with_name("sonuclar") / "bemt_dusuk_hatve.csv"
+BEMT_PD = np.round(np.arange(0.0, PD_GECIS + 1e-9, 0.025), 4)
+BEMT_J = np.round(np.arange(0.0, 1.0 + 1e-9, 0.025), 4)
 
 KT_TERIMLER = (
     (0.00880496, 0, 0, 0, 0), (-0.204554, 1, 0, 0, 0), (0.166351, 0, 1, 0, 0),
@@ -58,22 +71,75 @@ def _topla(terimler, J, P_D, AE_A0, Z):
     return sum(C * J ** s * P_D ** t * AE_A0 ** u * Z ** v for C, s, t, u, v in terimler)
 
 
-def kt_kq(J, P_D, ae_a0=AE_A0, z=Z):
-    """(KT, KQ) döndürür. J ve P_D sayı ya da dizi olabilir.
+def _b_serisi(J, P_D, ae_a0=AE_A0, z=Z):
+    return _topla(KT_TERIMLER, J, P_D, ae_a0, z), _topla(KQ_TERIMLER, J, P_D, ae_a0, z)
 
-    P/D, PD_ARALIK dışındaysa ya da J < 0 ise NaN döner (polinom orada geçersiz).
+
+@lru_cache(maxsize=None)
+def _bemt_tablosu():
+    """P/D 0–0,5 × J 0–1,0 BEMT tablosu: (KT[pd, j], KQ[pd, j]). Yoksa hesaplar ve kaydeder (~5 s)."""
+    if not BEMT_TABLO.exists():
+        from gemi.pervane_bemt import bemt, gemi_pervanesi
+        p = gemi_pervanesi()
+        satirlar = [dict(PD_07=pd_, J=j, KT=k[0], KQ=k[1])
+                    for pd_ in BEMT_PD for j in BEMT_J for k in [bemt(p, pd_, j)]]
+        BEMT_TABLO.parent.mkdir(exist_ok=True)
+        pd.DataFrame(satirlar).to_csv(BEMT_TABLO, index=False, float_format="%.6f")
+    t = pd.read_csv(BEMT_TABLO).sort_values(["PD_07", "J"])
+    sekil = (len(BEMT_PD), len(BEMT_J))
+    if len(t) != sekil[0] * sekil[1]:
+        raise ValueError(f"{BEMT_TABLO.name} beklenen ızgarada değil; dosyayı silip yeniden üret")
+    return t.KT.to_numpy().reshape(sekil), t.KQ.to_numpy().reshape(sekil)
+
+
+def _bemt(J, P_D):
+    """BEMT tablosundan çift doğrusal enterpolasyon. Izgara dışı ya da NaN köşe = NaN."""
+    KTt, KQt = _bemt_tablosu()
+    icerde = (P_D >= BEMT_PD[0]) & (P_D <= BEMT_PD[-1]) & (J >= BEMT_J[0]) & (J <= BEMT_J[-1])
+    Jc = np.clip(J, BEMT_J[0], BEMT_J[-1])
+    Pc = np.clip(P_D, BEMT_PD[0], BEMT_PD[-1])
+    i = np.clip(np.searchsorted(BEMT_PD, Pc, side="right") - 1, 0, len(BEMT_PD) - 2)
+    j = np.clip(np.searchsorted(BEMT_J, Jc, side="right") - 1, 0, len(BEMT_J) - 2)
+    tp = (Pc - BEMT_PD[i]) / (BEMT_PD[i + 1] - BEMT_PD[i])
+    tj = (Jc - BEMT_J[j]) / (BEMT_J[j + 1] - BEMT_J[j])
+
+    def ara(T):
+        return ((1 - tp) * ((1 - tj) * T[i, j] + tj * T[i, j + 1])
+                + tp * ((1 - tj) * T[i + 1, j] + tj * T[i + 1, j + 1]))
+
+    return np.where(icerde, ara(KTt), np.nan), np.where(icerde, ara(KQt), np.nan)
+
+
+def kt_kq(J, P_D):
+    """(KT, KQ) döndürür. J ve P_D sayı ya da dizi olabilir (birlikte yayınlanır).
+
+    P/D < 0,5: BEMT tablosu (J ≤ 1,0). 0,5 ≤ P/D ≤ 1,4: B5-60 polinomu.
+    P/D 0–1,4 dışı, J < 0 ya da BEMT'nin çözemediği nokta = NaN.
     KT < 0 bölgesi (J, sıfır itki noktasını geçtiğinde) olduğu gibi döner; onu kullanan karar verir.
     """
-    J = np.asarray(J, float)
-    P_D = np.asarray(P_D, float)
-    KT = _topla(KT_TERIMLER, J, P_D, ae_a0, z)
-    KQ = _topla(KQ_TERIMLER, J, P_D, ae_a0, z)
+    J, P_D = np.broadcast_arrays(np.asarray(J, float), np.asarray(P_D, float))
+    KT_b, KQ_b = _b_serisi(J, P_D)
+    KT, KQ = KT_b, KQ_b
+    dusuk = P_D < PD_GECIS
+    if dusuk.any():
+        KT_m, KQ_m = _bemt(J, P_D)
+        KT = np.where(dusuk, KT_m, KT_b)
+        KQ = np.where(dusuk, KQ_m, KQ_b)
     gecersiz = (P_D < PD_ARALIK[0]) | (P_D > PD_ARALIK[1]) | (J < 0)
     KT = np.where(gecersiz, np.nan, KT)
     KQ = np.where(gecersiz, np.nan, KQ)
     if KT.ndim == 0:
         return float(KT), float(KQ)
     return KT, KQ
+
+
+def gecis_sicramasi(J=np.round(np.arange(0.0, 0.551, 0.05), 3)):
+    """P/D = 0,5'te BEMT (alttan) ile B5-60 (üstten) arasındaki fark, J'ye göre."""
+    KT_m, KQ_m = _bemt(J, np.full_like(J, PD_GECIS))
+    KT_b, KQ_b = _b_serisi(J, PD_GECIS)
+    return pd.DataFrame(dict(J=J, KT_BEMT=KT_m, KT_B560=KT_b, dKT=KT_m - KT_b,
+                             KQ_BEMT=KQ_m, KQ_B560=KQ_b, dKQ=KQ_m - KQ_b,
+                             dKQ_yuzde=100 * (KQ_m - KQ_b) / KQ_b))
 
 
 def verim(J, P_D):
@@ -112,5 +178,14 @@ if __name__ == "__main__":
     print(f"\nP/D 1,0'da maks. η0 = {eta_1:.3f} -> 0,6-0,7 aralığında: TAMAM")
 
     # Geçersiz durumlar
-    assert np.isnan(kt_kq(0.5, 0.4)[0]) and np.isnan(kt_kq(0.5, 1.5)[0]) and np.isnan(kt_kq(-0.1, 1.0)[0])
-    print("P/D 0,5-1,4 dışı ve J < 0 için NaN döndü.")
+    assert np.isnan(kt_kq(0.5, -0.1)[0]) and np.isnan(kt_kq(0.5, 1.5)[0]) and np.isnan(kt_kq(-0.1, 1.0)[0])
+    print("P/D 0-1,4 dışı ve J < 0 için NaN döndü.")
+
+    # KONTROL 3: P/D = 0,5'teki BEMT -> B5-60 geçişi
+    g = gecis_sicramasi()
+    print("\nP/D 0,5'te geçiş (BEMT alttan, B5-60 üstten):")
+    print(g.round(4).to_string(index=False))
+    poz = g.KT_B560 > 0
+    print(f"KT farkı {g.dKT[poz].min():+.4f} ... {g.dKT[poz].max():+.4f}, "
+          f"KQ farkı %{g.dKQ_yuzde[poz].min():+.1f} ... %{g.dKQ_yuzde[poz].max():+.1f} (KT > 0 bölgesinde)")
+    g.to_csv(BEMT_TABLO.with_name("gecis_PD0p5.csv"), index=False, float_format="%.5f")
